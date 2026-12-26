@@ -5,7 +5,8 @@ import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 import { getLocalizedProduct, useLanguage } from '../contexts/LanguageContext';
 import { ProductService } from '../services/api';
-import { productPath } from '../utils/storeRoutes';
+import { categoryPath, productPath } from '../utils/storeRoutes';
+import { subscribeToProductCatalogUpdates } from '../utils/productCatalogUpdates';
 import {
   FaShoppingCart,
   FaHeart,
@@ -43,6 +44,11 @@ const getProductPricing = (product, user, variant) => {
   };
 };
 
+const getAvailableStock = (product) => {
+  const quantity = Number(product?.stockQuantity ?? product?.stock);
+  return Number.isFinite(quantity) ? Math.max(0, quantity) : 0;
+};
+
 const ProductDetail = () => {
   const { slug } = useParams();
   const id = slug?.match(/(?:^|-)([a-f0-9]{24})$/i)?.[1] || slug;
@@ -50,7 +56,7 @@ const ProductDetail = () => {
   const { isAuthenticated, user, getAuthAxios } = useAuth();
   const { language, t } = useLanguage();
   const { addToCart: addToContextCart, cart } = useCart();
-  const { addToWishlist: addToContextWishlist, wishlist } = useWishlist();
+  const { addToWishlist: addToContextWishlist, wishlistItems } = useWishlist();
   
   const [product, setProduct] = useState(null);
   const [selectedVariant, setSelectedVariant] = useState(null);
@@ -60,9 +66,15 @@ const ProductDetail = () => {
   const [addingToWishlist, setAddingToWishlist] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [selectedImage, setSelectedImage] = useState(0);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+
+  useEffect(() => subscribeToProductCatalogUpdates(() => {
+    setCatalogRevision((revision) => revision + 1);
+  }), []);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
 
     ProductService.getById(id)
       .then((response) => {
@@ -71,6 +83,10 @@ const ProductDetail = () => {
           throw new Error(response.data.message || 'Product not found.');
         }
         const productData = response.data.data;
+        if (productData.type !== 'spare_part') {
+          setProduct(null);
+          return;
+        }
         const normalizedProduct = { ...productData, _id: productData._id || productData.id };
         setProduct(normalizedProduct);
         setSelectedVariant(normalizedProduct.variants?.[0] || null);
@@ -90,16 +106,18 @@ const ProductDetail = () => {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [catalogRevision, id]);
 
   const guestCart = isAuthenticated ? [] : readStoredItems('guestCart');
   const guestWishlist = isAuthenticated ? [] : readStoredItems('guestWishlist');
+  const cartItems = Array.isArray(cart) ? cart : [];
+  const savedWishlist = Array.isArray(wishlistItems) ? wishlistItems : [];
   const inCart = Boolean(product && (
-    cart.some((item) => item.productId === product._id && item.type === product.type)
+    cartItems.some((item) => item.productId === product._id && item.type === product.type)
     || guestCart.some((item) => item.productId === product._id && item.type === product.type)
   ));
   const inWishlist = Boolean(product && (
-    wishlist.some((item) => item.productId === product._id && item.type === product.type)
+    savedWishlist.some((item) => item.productId === product._id && item.type === product.type)
     || guestWishlist.some((item) => item.productId === product._id && item.type === product.type)
   ));
 
@@ -116,11 +134,10 @@ const ProductDetail = () => {
         currentPrice: price,
         originalPrice: product.mrp ?? product.originalPrice ?? product.price,
         image: product.images?.[0]?.url || product.images?.[0] || product.image,
-        type: product.type || 'toy',
+        type: product.type || 'spare_part',
         quantity,
         category: product.category,
         brand: product.brand,
-        ageGroup: product.ageGroup,
         minimumOrderQuantity: product.minimumOrderQuantity || 1,
         discount: product.discount || 0
       };
@@ -171,10 +188,9 @@ const ProductDetail = () => {
         currentPrice: price,
         originalPrice: selectedVariant?.originalPrice || product.originalPrice,
         image: product.images?.[0]?.url || product.images?.[0] || product.image,
-        type: product.type || 'toy',
+        type: product.type || 'spare_part',
         category: product.category,
         brand: product.brand,
-        ageGroup: product.ageGroup,
         discount: product.discount || 0
       };
 
@@ -222,7 +238,7 @@ const ProductDetail = () => {
   const handleQuantityChange = (change) => {
     const newQuantity = quantity + change;
     const minimumOrderQuantity = Math.max(1, Number(product?.minimumOrderQuantity) || 1);
-    if (newQuantity >= minimumOrderQuantity && newQuantity <= (product?.stock || 10)) {
+    if (newQuantity >= minimumOrderQuantity && newQuantity <= getAvailableStock(product)) {
       setQuantity(newQuantity);
     }
   };
@@ -254,6 +270,7 @@ const ProductDetail = () => {
   const localizedProduct = getLocalizedProduct(product, language);
   const { mrp: originalPrice, price: displayPrice, hasWholesalePrice: isWholesalePrice } = getProductPricing(product, user, selectedVariant);
   const currentPrice = displayPrice;
+  const availableStock = getAvailableStock(product);
   const minimumOrderQuantity = Math.max(1, Number(product.minimumOrderQuantity) || 1);
   const discountPercentage = originalPrice > currentPrice 
     ? Math.round(((originalPrice - currentPrice) / originalPrice) * 100)
@@ -266,7 +283,7 @@ const ProductDetail = () => {
         <div className="mb-6 text-sm text-gray-600">
           <span className="hover:text-orange-600 cursor-pointer" onClick={() => navigate('/')}>{t('Home')}</span>
           <span className="mx-2">›</span>
-          <span className="hover:text-orange-600 cursor-pointer" onClick={() => navigate(`/search?q=${encodeURIComponent(product.category || '')}`)}>
+          <span className="hover:text-orange-600 cursor-pointer" onClick={() => navigate(categoryPath(product.categorySlug || product.categoryId || 'all'))}>
             {product.category}
           </span>
           <span className="mx-2">›</span>
@@ -322,12 +339,15 @@ const ProductDetail = () => {
               <span className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm">
                 {t(product.category)}
               </span>
-              {product.ageGroup && (
-                <span className="px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm">
-                  {product.ageGroup}
-                </span>
-              )}
             </div>
+
+            {(product.compatibleBikeBrands?.length > 0 || product.compatibleBikeModels?.length > 0 || product.sku) && (
+              <dl className="mb-5 grid grid-cols-1 gap-2 text-sm text-gray-600">
+                {product.sku && <div><dt className="inline font-semibold">{t('SKU')}: </dt><dd className="inline">{product.sku}</dd></div>}
+                {product.compatibleBikeBrands?.length > 0 && <div><dt className="inline font-semibold">{t('Compatible bike brands')}: </dt><dd className="inline">{product.compatibleBikeBrands.join(', ')}</dd></div>}
+                {product.compatibleBikeModels?.length > 0 && <div><dt className="inline font-semibold">{t('Compatible bike models')}: </dt><dd className="inline">{product.compatibleBikeModels.join(', ')}</dd></div>}
+              </dl>
+            )}
 
             {/* Ratings */}
             <div className="flex items-center mb-6">
@@ -369,10 +389,10 @@ const ProductDetail = () => {
                   <span className="ml-3 text-sm text-gray-600">{t('MRP')}</span>
                 )}
               </div>
-              {product.stock > 0 ? (
+              {availableStock > 0 ? (
                 <div className="flex items-center mt-2 text-green-600">
                   <FaCheck className="mr-2" />
-                  <span>{t('In Stock')} ({product.stock} {t('available')})</span>
+                  <span>{t('In Stock')} ({availableStock} {t('available')})</span>
                 </div>
               ) : (
                 <div className="text-red-600 mt-2">{t('Out of Stock')}</div>
@@ -423,13 +443,13 @@ const ProductDetail = () => {
                 </div>
                 <button
                   onClick={() => handleQuantityChange(1)}
-                  disabled={quantity >= (product.stock || 10)}
+                  disabled={quantity >= availableStock}
                   className="px-4 py-2 border border-l-0 border-gray-300 rounded-r-lg disabled:opacity-50"
                 >
                   +
                 </button>
                 <span className="ml-4 text-gray-600">
-                  {t('Max:')} {product.stock || 10} {t('items')}
+                  {t('Max:')} {availableStock} {t('items')}
                 </span>
               </div>
             </div>
@@ -438,12 +458,12 @@ const ProductDetail = () => {
             <div className="flex flex-col sm:flex-row gap-4 mb-6">
               <button
                 onClick={handleAddToCart}
-                disabled={product.stock < minimumOrderQuantity || addingToCart || inCart}
+                disabled={availableStock < minimumOrderQuantity || addingToCart || inCart}
                 className={`flex-1 py-3 px-6 rounded-lg font-semibold flex items-center justify-center transition-all ${
                   inCart
                     ? 'bg-green-600 text-white'
                     : 'bg-orange-600 hover:bg-orange-700 text-white'
-                } ${product.stock < minimumOrderQuantity ? 'opacity-50 cursor-not-allowed' : ''}`}
+                } ${availableStock < minimumOrderQuantity ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 {addingToCart ? (
                   <>
@@ -465,7 +485,7 @@ const ProductDetail = () => {
 
               <button
                 onClick={handleBuyNow}
-                disabled={product.stock <= 0}
+                disabled={availableStock <= 0}
                 className="flex-1 py-3 px-6 bg-gray-900 hover:bg-black text-white rounded-lg font-semibold flex items-center justify-center transition-all"
               >
                 {t('Buy Now')}

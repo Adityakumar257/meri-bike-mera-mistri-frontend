@@ -1,36 +1,29 @@
 import React, { useState, useEffect } from 'react';
 import { 
   FaSave, FaSpinner, FaTimes, FaCamera, FaTag, FaPercent, 
-  FaDollarSign, FaArrowLeft, 
-  FaUserTie, FaBuilding, FaBarcode, FaLanguage, 
-  FaLayerGroup, FaRuler, FaWeight,
-  FaRobot, FaBookOpen, FaShapes, FaCog,
+  FaDollarSign, FaArrowLeft, FaEye, FaLayerGroup, FaRuler, FaWeight, FaStar,
 } from 'react-icons/fa';
 // ✅ Import Services from centralized API
 import { ProductService, CategoryService } from '../../../../services/api';
 import { useLanguage } from '../../../../contexts/LanguageContext';
+import { notifyProductCatalogUpdated } from '../../../../utils/productCatalogUpdates';
 
 const AddProduct = ({
   currentUser,
-  activeForm, setActiveForm, editingId, setEditingId,
+  editingId, setEditingId,
   setError, setSuccessMessage, setActiveSection,
+  refreshProducts,
   initialCategoryId, setInitialCategoryId
 }) => {
   const { t } = useLanguage();
   const [loading, setLoading] = useState(false);
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
-  const [ageGroups, setAgeGroups] = useState([]);
   
-  const [typeCounts, setTypeCounts] = useState({
-    educational_toy: 0, book: 0, robotic_kit: 0, spare_part: 0
-  });
-
   const [formData, setFormData] = useState({
-    name: '', title: '', description: '', type: activeForm || 'spare_part',
+    name: '', title: '', description: '', type: 'spare_part',
     category: '', categoryName: '',
     brand: '', brandName: '', 
-    ageGroup: '', ageGroupName: '', 
     price: '', discount: '0',
     originalPrice: '', currentPrice: '', 
     sku: '', wholesalePrice: '', minimumOrderQuantity: '1',
@@ -39,41 +32,16 @@ const AddProduct = ({
     tags: '', isFeatured: false, isNewArrival: false, 
     rating: '0', ratingCount: '0', views: '0', status: 'active',
     
-    // Type Specific Fields (Books/Physical Items)
-    author: '', publisher: '', pages: '', language: 'English', isbn: '', 
     material: '', dimensions: '', weight: '',
-    
-    // Classification Flags
-    isOpenEndedPlay: false, isActionFigure: false, isEducationalToy: false,
-    isRoboticKit: false, 
     
     userId: currentUser?.id || 'public_user', userName: currentUser?.name || 'Public User'
   });
 
   const [images, setImages] = useState([]);
   const [imagePreviews, setImagePreviews] = useState([]);
+  const [existingImages, setExistingImages] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [hoverRating, setHoverRating] = useState(0);
-
-  const fetchTypeStats = async () => {
-    try {
-      // ✅ Use ProductService
-      const response = await ProductService.getStats();
-      if (response.data.success) {
-        const stats = response.data.data.byType || [];
-        const counts = { educational_toy: 0, book: 0, robotic_kit: 0, spare_part: 0 };
-        stats.forEach(stat => {
-          if (Object.prototype.hasOwnProperty.call(counts, stat._id)) counts[stat._id] = stat.count;
-          else if (stat._id === 'toy') counts.educational_toy += stat.count;
-        });
-        setTypeCounts(counts);
-      } else {
-        setError(response.data.message || 'Failed to load product type counts');
-      }
-    } catch (error) {
-      console.error('Error fetching type stats:', error);
-    }
-  };
 
   const fetchCategoriesAndBrands = async () => {
     try {
@@ -84,7 +52,6 @@ const AddProduct = ({
         const productCategories = data.filter(item => item.type === 'category');
         setCategories(productCategories);
         setBrands(data.filter(item => item.type === 'brand'));
-        setAgeGroups(data.filter(item => item.type === 'age-group'));
         if (initialCategoryId && !editingId) {
           const category = productCategories.find(item => item._id === initialCategoryId);
           if (category) {
@@ -105,19 +72,16 @@ const AddProduct = ({
       const response = await ProductService.getAdminById(editingId);
       if (response.data.success) {
         const product = response.data.data;
-        setActiveForm(product.type || 'spare_part');
 
         const categoryId = product.categoryId || (product.category && typeof product.category === 'object' ? product.category._id : product.category);
         const brandId = product.brandId || (product.brand && typeof product.brand === 'object' ? product.brand._id : product.brand);
-        const ageGroupId = product.ageGroupId || (product.ageGroup && typeof product.ageGroup === 'object' ? product.ageGroup._id : product.ageGroup);
 
         setFormData({
             ...formData, 
             ...product, 
-            type: product.type || 'spare_part',
+            type: 'spare_part',
             category: categoryId || '',
             brand: brandId || '',
-            ageGroup: ageGroupId || '',
             price: product.originalPrice ?? product.price ?? '',
             originalPrice: product.originalPrice ?? product.price ?? '',
             wholesalePrice: product.wholesalePrice ?? '',
@@ -138,9 +102,11 @@ const AddProduct = ({
             userName: product.createdByName || currentUser?.name || 'Public User'
         });
 
-        if (product.images && product.images.length > 0) {
-          setImagePreviews(product.images.map(img => typeof img === 'object' ? img.url : img));
-        }
+        setExistingImages((product.images || []).map(image =>
+          typeof image === 'string' ? { url: image } : image
+        ));
+        setImages([]);
+        setImagePreviews([]);
       }
     } catch {
       setError('Failed to load product details');
@@ -151,16 +117,10 @@ const AddProduct = ({
 
   useEffect(() => {
     fetchCategoriesAndBrands();
-    fetchTypeStats();
     if (editingId) {
       fetchProductDetails();
     }
   }, [editingId]);
-
-  const handleTypeSelect = (type) => {
-    setActiveForm(type);
-    setFormData(prev => ({ ...prev, type: type }));
-  };
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -179,7 +139,6 @@ const AddProduct = ({
     
     if (name === 'category') { const sel = categories.find(c => c._id === value); if(sel) setFormData(prev => ({ ...prev, categoryName: sel.name })); }
     if (name === 'brand') { const sel = brands.find(b => b._id === value); if(sel) setFormData(prev => ({ ...prev, brandName: sel.name })); }
-    if (name === 'ageGroup') { const sel = ageGroups.find(a => a._id === value); if(sel) setFormData(prev => ({ ...prev, ageGroupName: sel.name })); }
   };
 
   const handleRatingClick = (rating) => setFormData(prev => ({ ...prev, rating: rating.toString() }));
@@ -188,15 +147,24 @@ const AddProduct = ({
   
   const handleImageChange = (e) => {
     const files = Array.from(e.target.files);
-    if (files.length + images.length > 10) { setError('Maximum 10 images allowed'); return; }
+    if (files.length + images.length + existingImages.length > 10) {
+      setError('Maximum 10 images allowed');
+      e.target.value = '';
+      return;
+    }
     const newPreviews = files.map(file => URL.createObjectURL(file));
     setImagePreviews(prev => [...prev, ...newPreviews]);
     setImages(prev => [...prev, ...files]);
+    e.target.value = '';
   };
 
-  const removeImage = (index) => {
-    setImagePreviews(prev => prev.filter((_, i) => i !== index));
-    setImages(prev => prev.filter((_, i) => i !== index));
+  const removeImage = ({ type, index }) => {
+    if (type === 'existing') {
+      setExistingImages(prev => prev.filter((_, imageIndex) => imageIndex !== index));
+      return;
+    }
+    setImagePreviews(prev => prev.filter((_, imageIndex) => imageIndex !== index));
+    setImages(prev => prev.filter((_, imageIndex) => imageIndex !== index));
   };
 
   const handleSubmit = async (e) => {
@@ -206,8 +174,10 @@ const AddProduct = ({
       window.scrollTo(0,0);
       return;
     }
-    if (formData.type === 'spare_part' && (!formData.sku.trim() || formData.wholesalePrice === '')) {
-      setError('SKU / part number and wholesale price are required for spare parts');
+    if (formData.type === 'spare_part' && (!formData.sku.trim() || (!editingId && formData.wholesalePrice === ''))) {
+      setError(editingId
+        ? 'SKU / part number is required for spare parts'
+        : 'SKU / part number and wholesale price are required for spare parts');
       window.scrollTo(0,0);
       return;
     }
@@ -217,7 +187,7 @@ const AddProduct = ({
     try {
       const formDataToSend = new FormData();
       const derivedFields = new Set([
-        'images', '_id', 'id', 'categoryId', 'brandId', 'ageGroupId',
+        'images', '_id', 'id', 'categoryId', 'brandId', 'ageGroup', 'ageGroupName', 'ageGroupId',
         'currentPrice', 'discountedPrice', 'image', 'stock', 'inStock', 'isInStock'
       ]);
       Object.keys(formData).forEach(key => {
@@ -227,6 +197,12 @@ const AddProduct = ({
           else formDataToSend.append(key, formData[key]);
         }
       });
+      if (editingId) {
+        formDataToSend.append('existingImages', JSON.stringify(existingImages.map(image => ({
+          public_id: image.public_id || '',
+          url: image.url || ''
+        }))));
+      }
       images.forEach(image => formDataToSend.append('images', image));
       
       // ✅ Use ProductService for create/update
@@ -238,9 +214,16 @@ const AddProduct = ({
       }
 
       if (response.data.success) {
+        notifyProductCatalogUpdated();
+        if (refreshProducts) await refreshProducts();
         setSuccessMessage(editingId ? 'Updated successfully!' : 'Created successfully!');
         setEditingId(null);
-        if(!editingId) { setFormData({ ...formData, name: '', description: '' }); setImages([]); setImagePreviews([]); }
+        if(!editingId) {
+          setFormData({ ...formData, name: '', description: '' });
+          setImages([]);
+          setImagePreviews([]);
+          setExistingImages([]);
+        }
         setTimeout(() => { setSuccessMessage(''); setActiveSection('products'); }, 1500);
       } else { setError(response.data.message || 'Failed to save'); }
     } catch (error) { setError(error.message || 'Failed to save'); } 
@@ -248,120 +231,60 @@ const AddProduct = ({
   };
 
   const getReadableType = (type) => {
-    switch(type) {
-      case 'educational_toy': return 'Educational Toy';
-      case 'robotic_kit': return 'Robotic Kit';
-      case 'book': return 'Book';
-      case 'spare_part': return 'Spare Part';
-      default: return type;
-    }
+    return type === 'spare_part' ? 'Motorcycle Spare Part' : 'Motorcycle Spare Part';
   };
 
   const renderFlags = () => {
     return (
       <div className="col-span-1 md:col-span-2 mt-4 bg-gray-50 p-4 rounded-lg border border-gray-200">
-        <label className="block text-sm font-medium text-gray-700 mb-3">{t('Classifications & Flags')}</label>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            
-            {/* New Arrival - Available for ALL */}
+        <label className="block text-sm font-medium text-gray-700 mb-3">{t('Product Highlights')}</label>
+        <div className="grid grid-cols-2 gap-4">
             <label className="flex items-center space-x-2 cursor-pointer p-2 rounded hover:bg-gray-100 bg-white border border-gray-100">
                 <input type="checkbox" name="isNewArrival" checked={formData.isNewArrival} onChange={handleInputChange} className="h-4 w-4 text-green-600 rounded" />
                 <span className="text-sm font-medium text-gray-700">{t('New Arrival')}</span>
             </label>
-
-            {/* Educational Toy Specific Flags */}
-            {formData.type === 'educational_toy' && (
-              <>
-                 <label className="flex items-center space-x-2 cursor-pointer p-2 rounded hover:bg-gray-100">
-                    <input type="checkbox" name="isOpenEndedPlay" checked={formData.isOpenEndedPlay} onChange={handleInputChange} className="h-4 w-4 text-purple-600 rounded" />
-                    <span className="text-sm">{t('Open Ended Play')}</span>
-                 </label>
-                 <label className="flex items-center space-x-2 cursor-pointer p-2 rounded hover:bg-gray-100">
-                    <input type="checkbox" name="isActionFigure" checked={formData.isActionFigure} onChange={handleInputChange} className="h-4 w-4 text-blue-600 rounded" />
-                    <span className="text-sm">{t('Action Figure')}</span>
-                 </label>
-                 <label className="flex items-center space-x-2 cursor-pointer p-2 rounded hover:bg-gray-100">
-                    <input type="checkbox" name="isEducationalToy" checked={formData.isEducationalToy} onChange={handleInputChange} className="h-4 w-4 text-green-600 rounded" />
-                    <span className="text-sm">{t('Educational Toy')}</span>
-                 </label>
-                 <label className="flex items-center space-x-2 cursor-pointer p-2 rounded hover:bg-gray-100 bg-yellow-50 border border-yellow-100">
-                    <input type="checkbox" name="isFeatured" checked={formData.isFeatured} onChange={handleInputChange} className="h-4 w-4 text-yellow-600 rounded" />
-                    <span className="text-sm font-medium text-gray-700">{t('Featured')}</span>
-                 </label>
-              </>
-            )}
-
-            {/* Robotics Specific Flags */}
-            {formData.type === 'robotic_kit' && (
-               <label className="flex items-center space-x-2 cursor-pointer p-2 rounded hover:bg-gray-100">
-                  <input type="checkbox" name="isRoboticKit" checked={formData.isRoboticKit} onChange={handleInputChange} className="h-4 w-4 text-orange-600 rounded" />
-                  <span className="text-sm">{t('Robotic Kit')}</span>
-               </label>
-            )}
+            <label className="flex items-center space-x-2 cursor-pointer p-2 rounded hover:bg-gray-100 bg-white border border-gray-100">
+                <input type="checkbox" name="isFeatured" checked={formData.isFeatured} onChange={handleInputChange} className="h-4 w-4 text-yellow-600 rounded" />
+                <span className="text-sm font-medium text-gray-700">{t('Featured')}</span>
+            </label>
         </div>
       </div>
     );
   };
 
-  const renderTypeSpecificFields = () => {
-    const commonPhysicalFields = (
-        <>
-            <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Material')}</label><div className="relative"><FaLayerGroup className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="material" value={formData.material} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" placeholder={t('Material')} /></div></div>
-            <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Dimensions')}</label><div className="relative"><FaRuler className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="dimensions" value={formData.dimensions} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" placeholder={t('Dimensions')} /></div></div>
-            <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Weight')}</label><div className="relative"><FaWeight className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="weight" value={formData.weight} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" placeholder={t('Weight')} /></div></div>
-        </>
-    );
-
-    switch(formData.type) {
-      case 'book':
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Author')}</label><div className="relative"><FaUserTie className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="author" value={formData.author} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" /></div></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Publisher')}</label><div className="relative"><FaBuilding className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="publisher" value={formData.publisher} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" /></div></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('ISBN')}</label><div className="relative"><FaBarcode className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="isbn" value={formData.isbn} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" /></div></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Pages')}</label><input type="number" name="pages" value={formData.pages} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg" /></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Language')}</label><div className="relative"><FaLanguage className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="language" value={formData.language} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" /></div></div>
-              {renderFlags()}
-          </div>
-        );
-      case 'robotic_kit':
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {commonPhysicalFields}
-            {renderFlags()}
-          </div>
-        );
-      case 'spare_part':
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {commonPhysicalFields}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">{t('Compatible Bike Brands')}</label>
-              <input type="text" name="compatibleBikeBrands" value={formData.compatibleBikeBrands} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg" placeholder="Honda, Hero, Bajaj" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">{t('Compatible Bike Models')}</label>
-              <input type="text" name="compatibleBikeModels" value={formData.compatibleBikeModels} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg" placeholder="Splendor Plus, Shine 125" />
-            </div>
-            {renderFlags()}
-          </div>
-        );
-      default: // 'educational_toy'
-        return (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {commonPhysicalFields}
-            {renderFlags()}
-          </div>
-        );
-    }
-  };
-
-  const typeCards = [
-    { id: 'spare_part', label: 'Motorcycle Spare Parts', icon: <FaCog className="text-2xl mb-2 text-blue-700" />, count: typeCounts.spare_part, color: 'bg-blue-50 border-blue-200' },
-    { id: 'educational_toy', label: 'Educational Toys', icon: <FaShapes className="text-2xl mb-2 text-blue-600" />, count: typeCounts.educational_toy, color: 'bg-blue-50 border-blue-200' },
-    { id: 'robotic_kit', label: 'Robotic Kits', icon: <FaRobot className="text-2xl mb-2 text-orange-600" />, count: typeCounts.robotic_kit, color: 'bg-orange-50 border-orange-200' },
-    { id: 'book', label: 'Books', icon: <FaBookOpen className="text-2xl mb-2 text-purple-600" />, count: typeCounts.book, color: 'bg-purple-50 border-purple-200' },
+  const imagePreviewItems = [
+    ...existingImages.map((image, index) => ({
+      src: image.url,
+      type: 'existing',
+      index,
+      key: `existing-${image.public_id || image.url}-${index}`
+    })),
+    ...imagePreviews.map((src, index) => ({
+      src,
+      type: 'new',
+      index,
+      key: `new-${index}`
+    }))
   ];
+
+  const renderTypeSpecificFields = () => {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Material')}</label><div className="relative"><FaLayerGroup className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="material" value={formData.material} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" placeholder={t('Material')} /></div></div>
+        <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Dimensions')}</label><div className="relative"><FaRuler className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="dimensions" value={formData.dimensions} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" placeholder={t('Dimensions')} /></div></div>
+        <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Weight')}</label><div className="relative"><FaWeight className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" /><input type="text" name="weight" value={formData.weight} onChange={handleInputChange} className="w-full pl-10 px-4 py-3 border border-gray-300 rounded-lg" placeholder={t('Weight')} /></div></div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">{t('Compatible Bike Brands')}</label>
+          <input type="text" name="compatibleBikeBrands" value={formData.compatibleBikeBrands} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg" placeholder="Honda, Hero, Bajaj" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">{t('Compatible Bike Models')}</label>
+          <input type="text" name="compatibleBikeModels" value={formData.compatibleBikeModels} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg" placeholder="Splendor Plus, Shine 125" />
+        </div>
+        {renderFlags()}
+      </div>
+    );
+  };
 
   return (
     <div className="p-6">
@@ -369,21 +292,9 @@ const AddProduct = ({
         <div className="mb-8 flex items-center justify-between">
             <div>
               <h1 className="text-2xl font-bold text-gray-800">{editingId ? `${t('Edit')} ${t(getReadableType(formData.type))}` : t('Add New Product')}</h1>
-                <p className="text-gray-600 mt-1">{t('Select the type of product you want to add')}</p>
+                <p className="text-gray-600 mt-1">{t('Add motorcycle spare part details')}</p>
             </div>
               <button onClick={() => { setActiveSection('products'); setEditingId(null); }} className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center"><FaArrowLeft className="mr-2" /> {t('Back to Products')}</button>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-6 mb-8">
-            {typeCards.map(card => (
-                <div key={card.id} onClick={() => handleTypeSelect(card.id)} className={`cursor-pointer border rounded-xl p-4 transition-all duration-200 hover:shadow-md ${activeForm === card.id ? `${card.color} ring-2 ring-offset-1 ring-blue-400` : 'bg-white border-gray-200 hover:border-blue-300'}`}>
-                    <div className="flex flex-col items-center text-center">
-                        {card.icon}
-                        <h3 className="font-semibold text-gray-800">{t(card.label)}</h3>
-                        <p className="text-xs text-gray-500 mt-1">{card.count} {t('Items')}</p>
-                    </div>
-                </div>
-            ))}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -395,7 +306,6 @@ const AddProduct = ({
                     <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('SKU / Part Number')} {formData.type === 'spare_part' ? '*' : ''}</label><input type="text" name="sku" value={formData.sku} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg" required={formData.type === 'spare_part'} /></div>
                     <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Category / Subcategory')} *</label><select name="category" value={formData.category} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg" required><option value="">{t('Select Category')}</option>{categories.map(cat => <option key={cat._id} value={cat._id}>{cat.parent?.name ? `${t(cat.parent.name)} / ${t(cat.name)}` : t(cat.name)}</option>)}</select></div>
                     <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Brand')}</label><select name="brand" value={formData.brand} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg"><option value="">{t('Select Brand')}</option>{brands.map(brand => <option key={brand._id} value={brand._id}>{brand.name}</option>)}</select></div>
-                    <div><label className="block text-sm font-medium text-gray-700 mb-2">{t('Age Group')}</label><select name="ageGroup" value={formData.ageGroup} onChange={handleInputChange} className="w-full px-4 py-3 border border-gray-300 rounded-lg"><option value="">{t('Select Age Group')}</option>{ageGroups.map(group => <option key={group._id} value={group._id}>{group.name}</option>)}</select></div>
                 </div>
                 <div className="mt-6"><label className="block text-sm font-medium text-gray-700 mb-2">{t('Description')}</label><textarea name="description" value={formData.description} onChange={handleInputChange} rows="4" className="w-full px-4 py-3 border border-gray-300 rounded-lg" /></div>
                 <div className="mt-8"><h3 className="text-md font-semibold text-gray-800 mb-4">{t('Type Specific Details')}</h3>{renderTypeSpecificFields()}</div>
@@ -415,7 +325,7 @@ const AddProduct = ({
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
                 <h2 className="text-lg font-semibold text-gray-800 mb-6 pb-4 border-b border-gray-200">{t('Images')}</h2>
                 <div className="mb-6"><label className="cursor-pointer px-6 py-3 bg-blue-600 text-white rounded-lg flex items-center w-fit"><FaCamera className="mr-2" /> {t('Choose Images')} <input type="file" accept="image/*" multiple onChange={handleImageChange} className="hidden" /></label></div>
-                {imagePreviews.length > 0 && <div className="grid grid-cols-5 gap-4">{imagePreviews.map((preview, index) => (<div key={index} className="relative aspect-square"><img src={preview} alt="prev" className="w-full h-full object-cover rounded-lg" /><button type="button" onClick={() => removeImage(index)} className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1"><FaTimes size={10} /></button></div>))}</div>}
+                {imagePreviewItems.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-4">{imagePreviewItems.map((image) => (<div key={image.key} className="relative aspect-square"><img src={image.src} alt="Product preview" className="w-full h-full object-cover rounded-lg" /><button type="button" onClick={() => removeImage(image)} className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1" aria-label="Remove image"><FaTimes size={10} /></button></div>))}</div>}
             </div>
 
             {/* ✅ NEW RATING & VIEWS SECTION */}

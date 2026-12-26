@@ -19,12 +19,15 @@ import {
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { useLanguage } from "../../contexts/LanguageContext";
+import { CategoryService, ProductService } from "../../services/api";
 import "../../components/layout/MotorcycleStorefront.css";
-import { categoryPath, searchPath } from "../../utils/storeRoutes";
+import { categoryPath, productPath, searchPath } from "../../utils/storeRoutes";
+import { subscribeToProductCatalogUpdates } from "../../utils/productCatalogUpdates";
+import { subscribeToCategoryCatalogUpdates } from "../../utils/categoryCatalogUpdates";
 
-const brands = ["Hero", "Honda", "Bajaj", "TVS", "Yamaha", "Suzuki", "Royal Enfield"];
+const fallbackBikeBrands = ["Hero", "Honda", "Bajaj", "TVS", "Yamaha", "Suzuki", "Royal Enfield"];
 
-const categories = [
+const fallbackCategories = [
   { name: "Piston Kit", image: "photo-1486262715619-67b85e0b08d3", search: "piston kit" },
   { name: "Clutch Plate", image: "photo-1487754180451-c456f719a1fc", search: "clutch plate" },
   { name: "Brake Shoe", image: "photo-1558981806-ec527fa84c39", search: "brake shoe" },
@@ -33,15 +36,6 @@ const categories = [
   { name: "Headlight", image: "photo-1503376780353-7e6692767b70", search: "headlight" },
   { name: "Battery", image: "photo-1621905251918-48416bd8575a", search: "bike battery" },
   { name: "Engine Oil", image: "photo-1486262715619-67b85e0b08d3", search: "engine oil" },
-];
-
-const products = [
-  { name: "Spark Plug", price: "₹250", image: "photo-1486262715619-67b85e0b08d3", meta: "For smoother starts" },
-  { name: "Brake Disc", price: "₹850", image: "photo-1558981806-ec527fa84c39", meta: "Reliable stopping power" },
-  { name: "Air Filter", price: "₹320", image: "photo-1619642751034-765dfdf7c58e", meta: "Clean airflow, better ride" },
-  { name: "Chain Kit", price: "₹1,250", image: "photo-1558981403-c5f9899a28bc", meta: "Built for long rides" },
-  { name: "Clutch Plate", price: "₹780", image: "photo-1487754180451-c456f719a1fc", meta: "Smooth gear changes" },
-  { name: "Bike Battery", price: "₹1,850", image: "photo-1621905251918-48416bd8575a", meta: "Dependable power" },
 ];
 
 const heroSlides = [
@@ -77,7 +71,7 @@ const features = [
   { title: "Special B2B Discount", detail: "Better rates for every retailer", Icon: CircleDollarSign },
 ];
 
-const trustedBrands = ["BOSCH", "EXIDE", "Castrol", "MINDA", "ENDURANCE", "LUMAX", "NGK"];
+const fallbackTrustedBrands = ["BOSCH", "EXIDE", "Castrol", "MINDA", "ENDURANCE", "LUMAX", "NGK"];
 const fallbackImage = "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=900&q=80";
 
 const imageUrl = (id, width = 900, height = 720) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&h=${height}&q=85`;
@@ -86,11 +80,13 @@ const searchUrl = searchPath;
 function PartImage({ id, alt, className = "", hero = false, priority = false }) {
   const height = hero ? 1080 : 720;
   const widths = hero ? [768, 1280, 1920] : [480, 800, 1200];
+  const isRemoteImage = typeof id === "string" && /^https?:\/\//i.test(id);
+  const source = isRemoteImage ? id : imageUrl(id || "photo-1558981806-ec527fa84c39", hero ? 1920 : 900, height);
   return (
     <img
       className={className}
-      src={imageUrl(id, hero ? 1920 : 900, height)}
-      srcSet={widths.map((width) => `${imageUrl(id, width, height)} ${width}w`).join(", ")}
+      src={source}
+      srcSet={isRemoteImage ? undefined : widths.map((width) => `${imageUrl(id || "photo-1558981806-ec527fa84c39", width, height)} ${width}w`).join(", ")}
       sizes={hero ? "100vw" : "(max-width: 640px) 85vw, (max-width: 1100px) 40vw, 280px"}
       alt={alt}
       loading={priority ? "eager" : "lazy"}
@@ -133,6 +129,10 @@ function HomePage() {
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
   const [category, setCategory] = useState("");
+  const [brands, setBrands] = useState(fallbackBikeBrands);
+  const [categories, setCategories] = useState(fallbackCategories);
+  const [trustedBrands, setTrustedBrands] = useState(fallbackTrustedBrands);
+  const [products, setProducts] = useState([]);
   const [uploadFile, setUploadFile] = useState(null);
   const brandRail = useRef(null);
   const categoryRail = useRef(null);
@@ -145,6 +145,52 @@ function HomePage() {
       setActiveSlide((current) => (current + 1) % heroSlides.length);
     }, 5500);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const fetchCategoriesAndBrands = () => {
+      Promise.all([
+        CategoryService.getByType("brand"),
+        CategoryService.getByType("category")
+      ]).then(([brandResponse, categoryResponse]) => {
+        if (!active) return;
+        const brandData = brandResponse.data?.data || [];
+        setBrands(brandData.filter((item) => item.featured).map((item) => item.name));
+        setTrustedBrands(brandData.filter((item) => !item.featured).map((item) => item.name));
+        setCategories(categoryResponse.data?.data || []);
+      }).catch((error) => {
+        console.error("Could not load storefront categories and brands:", error);
+      });
+    };
+
+    fetchCategoriesAndBrands();
+    const unsubscribe = subscribeToCategoryCatalogUpdates(fetchCategoriesAndBrands);
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const fetchProducts = () => {
+      ProductService.getAll({ page: 1, limit: 6, status: "active" })
+        .then((response) => {
+          if (active) setProducts(Array.isArray(response.data?.data) ? response.data.data : []);
+        })
+        .catch((error) => {
+          console.error("Could not load storefront products:", error);
+        });
+    };
+
+    fetchProducts();
+    const unsubscribe = subscribeToProductCatalogUpdates(fetchProducts);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const moveSlide = (direction) => {
@@ -189,7 +235,6 @@ function HomePage() {
           </div>
         ))}
         <div className="mbmm-hero-content">
-          <img className="mbmm-hero-brand-logo" src="/mbmm-logo.webp" alt="Meri Bike Mera Mistri" />
           <span className="mbmm-hero-kicker">{t(activeHero.kicker)}</span>
           <h1>{t(activeHero.title).split("\n").map((line) => <span key={line}>{line}</span>)}</h1>
           <p>{t(activeHero.text)}</p>
@@ -267,8 +312,8 @@ function HomePage() {
           <HorizontalControls label={t("categories")} onPrevious={() => scrollRail(categoryRail, -1)} onNext={() => scrollRail(categoryRail, 1)} />
           <div className="mbmm-category-rail" ref={categoryRail}>
             {categories.map((item) => (
-              <Link className="mbmm-category-card" key={item.name} to={searchUrl(item.search)}>
-                <span className="mbmm-category-image"><PartImage id={item.image} alt={item.name} /></span>
+              <Link className="mbmm-category-card" key={item._id || item.name} to={categoryPath(item.slug || item.name)}>
+                <span className="mbmm-category-image"><PartImage id={item.image || item.imageFallback} alt={item.name} /></span>
                 <strong>{t(item.name)}</strong>
               </Link>
             ))}
@@ -279,20 +324,25 @@ function HomePage() {
           <SectionHeading title={t("Fast-moving & Bulk Deals")} subtitle={t("Popular picks for retailers and workshops")} link={categoryPath("all")} />
           <HorizontalControls label={t("products")} onPrevious={() => scrollRail(productRail, -1)} onNext={() => scrollRail(productRail, 1)} />
           <div className="mbmm-product-rail" ref={productRail}>
-            {products.map((item) => (
-              <article className="mbmm-product-card" key={item.name}>
-                <Link to={searchUrl(item.name)} className="mbmm-product-image">
-                  <PartImage id={item.image} alt={item.name} />
+            {products.map((item) => {
+              const name = item.name || item.title || t("Spare part");
+              const image = item.images?.[0]?.url || item.images?.[0] || item.image;
+              const price = Number(item.price ?? item.originalPrice ?? 0);
+              return (
+              <article className="mbmm-product-card" key={item._id || item.id}>
+                <Link to={productPath(item)} className="mbmm-product-image">
+                  <PartImage id={image} alt={name} />
                   <span>{t("Popular")}</span>
                 </Link>
                 <div className="mbmm-product-copy">
-                  <Link to={searchUrl(item.name)} className="mbmm-product-name">{t(item.name)}</Link>
-                  <span className="mbmm-product-meta">{t(item.meta)}</span>
-                  <strong className="mbmm-product-price">{t('MRP')} {item.price}</strong>
+                  <Link to={productPath(item)} className="mbmm-product-name">{t(name)}</Link>
+                  <span className="mbmm-product-meta">{t(item.category || "Motorcycle spare part")}</span>
+                  <strong className="mbmm-product-price">{t('MRP')} ₹{price.toLocaleString("en-IN")}</strong>
                   <Link to="/login" className="mbmm-wholesale-button">{t("Login to view wholesale price")}</Link>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </section>
 

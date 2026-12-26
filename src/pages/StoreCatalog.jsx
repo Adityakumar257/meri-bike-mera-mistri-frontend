@@ -4,6 +4,7 @@ import { ProductService } from '../services/api';
 import { categoryPath, productPath, searchPath } from '../utils/storeRoutes';
 import { useAuth } from '../contexts/AuthContext';
 import { getLocalizedProduct, useLanguage } from '../contexts/LanguageContext';
+import { subscribeToProductCatalogUpdates } from '../utils/productCatalogUpdates';
 
 const PAGE_SIZE = 16;
 
@@ -16,6 +17,13 @@ const ProductCard = ({ product }) => {
   const hasWholesalePrice = canSeeWholesale && product.wholesalePrice !== undefined && product.wholesalePrice !== null;
   const mrp = Number(product.mrp ?? product.originalPrice ?? product.price ?? 0);
   const price = Number(hasWholesalePrice ? product.wholesalePrice : mrp);
+  const stockQuantity = Number(product.stockQuantity ?? product.stock);
+  const hasStockQuantity = Number.isFinite(stockQuantity);
+  const isInStock = hasStockQuantity ? stockQuantity > 0 : product.inStock !== false;
+  const savedStockStatus = String(product.stockStatus || '');
+  const stockStatus = isInStock && savedStockStatus.toLowerCase() === 'out of stock'
+    ? 'In Stock'
+    : savedStockStatus || 'Available';
 
   return (
     <article className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md">
@@ -45,8 +53,8 @@ const ProductCard = ({ product }) => {
               <span className="block text-xs text-slate-500">{t('MRP')}</span>
             )}
           </div>
-          <span className={product.inStock === false ? 'text-xs text-red-600' : 'text-xs text-green-700'}>
-            {product.inStock === false || Number(product.stock) <= 0 ? t('Out of stock') : t(product.stockStatus || 'Available')}
+          <span className={isInStock ? 'text-xs text-green-700' : 'text-xs text-red-600'}>
+            {isInStock ? t(stockStatus) : t('Out of stock')}
           </span>
         </div>
       </div>
@@ -69,11 +77,17 @@ function StoreCatalog({ mode }) {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(mode === 'category' || Boolean(query));
   const [error, setError] = useState('');
+  const [catalogRevision, setCatalogRevision] = useState(0);
+
+  useEffect(() => subscribeToProductCatalogUpdates(() => {
+    setCatalogRevision((revision) => revision + 1);
+  }), []);
 
   useEffect(() => {
     if (mode === 'search' && !query) return undefined;
 
     let active = true;
+    setLoading(true);
     const request = mode === 'search'
       ? ProductService.getAll({ search: query, page, limit: PAGE_SIZE })
       : isAllParts
@@ -112,7 +126,7 @@ function StoreCatalog({ mode }) {
     return () => {
       active = false;
     };
-  }, [isAllParts, mode, page, query, slug]);
+  }, [catalogRevision, isAllParts, mode, page, query, slug]);
 
   const submitSearch = (event) => {
     event.preventDefault();

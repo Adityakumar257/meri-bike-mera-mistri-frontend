@@ -351,29 +351,11 @@ const PostData = ({ initialSection = 'dashboard' }) => {
     { id: 'products', label: 'Products', icon: <FiPackage />, color: 'text-purple-600', bgColor: 'bg-purple-50' },
     { id: 'add', label: 'Add Product', icon: <FiPlusCircle />, color: 'text-pink-600', bgColor: 'bg-pink-50' },
     { id: 'inquiries', label: 'Enquiries', icon: <FiUsers />, color: 'text-indigo-600', bgColor: 'bg-indigo-50' },
-    { id: 'workshop-manager', label: 'Workshop Manager', icon: <FiClipboard />, color: 'text-orange-600', bgColor: 'bg-orange-50' },
-    { id: 'useful-links', label: 'Useful Links', icon: <FiLink />, color: 'text-purple-600', bgColor: 'bg-purple-50' },
-    { id: 'payments', label: 'Payments', icon: <FiCreditCard />, color: 'text-red-600', bgColor: 'bg-red-50' },
-    { id: 'users', label: 'Users', icon: <FiUser />, color: 'text-cyan-600', bgColor: 'bg-cyan-50' },
-    { id: 'chatsupport', label: 'Chat Support', icon: <FiMessageSquare />, color: 'text-teal-600', bgColor: 'bg-teal-50' },
-    { id: 'homepage', label: 'Homepage', icon: <FiLayout />, color: 'text-yellow-600', bgColor: 'bg-yellow-50' },
-    { id: 'settings', label: 'Settings', icon: <FiSettings />, color: 'text-gray-600', bgColor: 'bg-gray-50' },
   ];
 
   // Product type submenu items
   const productTypeItems = [
-    { id: 'spare_part', label: 'Motorcycle Spare Parts', icon: <FiPackage /> },
-    { id: 'toy', label: 'Toys', icon: <FiTag /> },
-    { id: 'book', label: 'Books', icon: <FiBookOpen /> },
-    { id: 'workshop', label: 'Workshops', icon: <FiCalendar /> }
-  ];
-
-  // Quick actions for header
-  const quickActions = [
-    { label: 'Export Data', icon: <FiDownload />, action: () => exportData() },
-    { label: 'Import Data', icon: <FiUpload />, action: () => importData() },
-    { label: 'Refresh', icon: <FiRefreshCw />, action: () => fetchAllData() },
-    { label: 'Help', icon: <FiHelpCircle />, action: () => showHelp() }
+    { id: 'spare_part', label: 'Motorcycle Spare Parts', icon: <FiPackage /> }
   ];
 
   // ============= API FUNCTIONS =============
@@ -595,52 +577,26 @@ const PostData = ({ initialSection = 'dashboard' }) => {
     setLoading(prev => ({ ...prev, user: true }));
     
     try {
-      const token = getAuthToken?.() || localStorage.getItem('token') || localStorage.getItem('authToken');
-      
-      if (!token) {
-        console.log('No token found, user is not authenticated');
-        setLoading(prev => ({ ...prev, user: false }));
+      if (!authUser) {
+        navigate('/admin/login');
         return;
       }
-      
-      const response = await axios.get(`${API_BASE_URL}/auth/profile`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
+
+      setUser({
+        name: authUser.name || `${authUser.firstName || ''} ${authUser.lastName || ''}`.trim() || 'Admin',
+        email: authUser.email || '',
+        phone: authUser.mobile || authUser.phone || '',
+        profileImage: authUser.profileImage || null,
+        role: authUser.role || 'Admin',
+        address: authUser.address || '',
+        joiningDate: authUser.createdAt || authUser.joiningDate || '',
+        firstName: authUser.firstName || '',
+        lastName: authUser.lastName || '',
+        emailVerified: authUser.emailVerified || false,
+        loginCount: authUser.loginCount || 0,
+        lastLogin: authUser.lastLogin || '',
+        userId: authUser._id || authUser.id || ''
       });
-      
-      if (response.data.success) {
-        const userData = response.data.user || response.data.data;
-        
-        setUser({
-          name: userData.name || `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || 'Admin',
-          email: userData.email || '',
-          phone: userData.mobile || userData.phone || '',
-          profileImage: userData.profileImage || null,
-          role: userData.role || 'Admin',
-          address: userData.address || '',
-          joiningDate: userData.createdAt || userData.joiningDate || '',
-          firstName: userData.firstName || '',
-          lastName: userData.lastName || '',
-          emailVerified: userData.emailVerified || false,
-          loginCount: userData.loginCount || 0,
-          lastLogin: userData.lastLogin || '',
-          userId: userData._id || userData.id || ''
-        });
-      }
-    } catch (err) {
-      console.error('Error fetching user profile:', err);
-      if (authUser) {
-        setUser({
-          name: authUser.name || `${authUser.firstName || ''} ${authUser.lastName || ''}`.trim() || 'Admin',
-          email: authUser.email || '',
-          role: authUser.role || 'Admin',
-          phone: authUser.mobile || authUser.phone || '',
-          profileImage: authUser.profileImage || null,
-          userId: authUser._id || authUser.id || ''
-        });
-      }
     } finally {
       setLoading(prev => ({ ...prev, user: false }));
     }
@@ -784,6 +740,7 @@ const PostData = ({ initialSection = 'dashboard' }) => {
             uploading={uploading}
             setUploading={setUploading}
             fetchAllData={fetchAllData}
+            refreshProducts={fetchProducts}
           />
         );
       case 'products':
@@ -1073,32 +1030,6 @@ const PostData = ({ initialSection = 'dashboard' }) => {
             })}
           </div>
           
-          {/* Quick Stats */}
-          {sidebarOpen && (
-            <div className="mt-8 px-4 pb-8">
-              <h3 className={`text-xs font-semibold ${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'} uppercase tracking-wider mb-3`}>
-                {t('Quick Stats')}
-              </h3>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-sm">
-                  <span className={theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}>{t('Products')}</span>
-                  <span className={`font-semibold ${theme === 'dark' ? 'text-white' : 'text-gray-800'}`}>{dashboardStats.totalProducts}</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className={theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}>{t('Orders')}</span>
-                  <span className={`font-semibold ${theme === 'dark' ? 'text-white' : 'text-gray-800'}`}>{dashboardStats.activeOrders}</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className={theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}>{t('Revenue')}</span>
-                  <span className={`font-semibold ${theme === 'dark' ? 'text-white' : 'text-gray-800'}`}>₹{dashboardStats.totalRevenue.toLocaleString()}</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className={theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}>{t('Users')}</span>
-                  <span className={`font-semibold ${theme === 'dark' ? 'text-white' : 'text-gray-800'}`}>{dashboardStats.activeUsers}</span>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Logout Button - Fixed at bottom */}
@@ -1140,20 +1071,6 @@ const PostData = ({ initialSection = 'dashboard' }) => {
 
             {/* Right Section */}
             <div className="flex items-center space-x-4">
-              {/* Quick Actions */}
-              <div className="hidden md:flex items-center space-x-2">
-                {quickActions.map((action, index) => (
-                  <button
-                    key={index}
-                    onClick={action.action}
-                    className={`p-2 rounded-lg ${theme === 'dark' ? 'hover:bg-gray-700 text-gray-300' : 'hover:bg-gray-100 text-gray-600'}`}
-                    title={t(action.label)}
-                  >
-                    {action.icon}
-                  </button>
-                ))}
-              </div>
-
               {/* View Frontend Button */}
               <button
                 onClick={goToFrontend}

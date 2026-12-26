@@ -6,6 +6,15 @@ import {
 // ✅ Import CategoryService
 import { CategoryService, ProductService } from '../../services/api';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { notifyCategoryCatalogUpdated } from '../../utils/categoryCatalogUpdates';
+
+const slugify = (value = '') => value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 
 const CategoryManager = ({
     fetchCategories: refreshParentCategories,
@@ -24,6 +33,7 @@ const CategoryManager = ({
         type: 'category',
         slug: '',
         shortDescription: '',
+        parent: null,
         isActive: true,
         featured: false,
         showInMenu: true,
@@ -31,6 +41,7 @@ const CategoryManager = ({
         badgeText: '',
         icon: ''
     });
+    const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
     
     const [categories, setCategories] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -38,6 +49,7 @@ const CategoryManager = ({
     const [successMessage, setSuccessMessage] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
     const [filterType, setFilterType] = useState('all');
+    const [showInactive, setShowInactive] = useState(false);
     const [selectedCategory, setSelectedCategory] = useState(null);
     const [categoryProducts, setCategoryProducts] = useState([]);
     const [productsLoading, setProductsLoading] = useState(false);
@@ -50,21 +62,17 @@ const CategoryManager = ({
             // ✅ Use CategoryService
             const response = await CategoryService.getAdminAll();
             
-            console.log('API Response:', response.data); 
             if (response.data.success) {
                 setCategories(response.data.data);
                 if (refreshParentCategories) {
                     refreshParentCategories();
                 }
+            } else {
+                setError(response.data.message || 'Could not load categories');
             }
         } catch (error) {
-            console.error('Full Error Details:', error);
-            
-            if (error.message === "Network Error") {
-                setError('Network Error: No response from server. Check if server is running.');
-            } else {
-                setError(`Error: ${error.message}`);
-            }
+            console.error('Error fetching categories:', error);
+            setError(error.response?.data?.message || error.message || 'Could not load categories');
         } finally {
             setLoading(false);
         }
@@ -115,17 +123,18 @@ const CategoryManager = ({
             setError('');
             setSuccessMessage('');
             
-            // Generate slug if not provided
-            const slug = newCategory.slug || 
-                newCategory.name.toLowerCase()
-                    .replace(/\s+/g, '-')
-                    .replace(/[^a-z0-9-]/g, '');
+            const slug = slugify(newCategory.slug || newCategory.name);
+            if (!slug) {
+                setError('Enter a valid category name or slug');
+                return;
+            }
             
             const categoryData = {
                 name: newCategory.name.trim(),
                 slug: slug,
                 description: newCategory.shortDescription || '',
                 type: newCategory.type,
+                parent: newCategory.parent || null,
                 icon: newCategory.icon || '',
                 order: newCategory.menuOrder || 0,
                 featured: Boolean(newCategory.featured),
@@ -149,15 +158,24 @@ const CategoryManager = ({
                 response = await CategoryService.create(categoryData);
             }
             
-            if (response.data.success) {
-                setSuccessMessage(response.data.message || 'Category saved successfully!');
-                resetForm();
-                fetchCategories();
-                setTimeout(() => setSuccessMessage(''), 3000);
+            if (!response.data.success) {
+                throw new Error(response.data.message || 'Could not save category');
             }
+            notifyCategoryCatalogUpdated();
+            if (editingId && response.data.data) {
+                setCategories(previousCategories => previousCategories.map(category =>
+                    category._id === editingId
+                        ? { ...category, ...response.data.data }
+                        : category
+                ));
+            }
+            resetForm();
+            setSuccessMessage(response.data.message || 'Category saved successfully!');
+            await fetchCategories();
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (error) {
             console.error('Error saving category:', error);
-            setError(error.message || 'Error saving category');
+            setError(error.response?.data?.message || error.message || 'Error saving category');
             setTimeout(() => setError(''), 5000);
         } finally {
             setLoading(false);
@@ -171,6 +189,7 @@ const CategoryManager = ({
             type: category.type,
             slug: category.slug || '',
             shortDescription: category.description || '',
+            parent: category.parent?._id || category.parent || null,
             isActive: category.isActive,
             featured: category.featured || false,
             showInMenu: category.showInMenu !== false,
@@ -178,6 +197,7 @@ const CategoryManager = ({
             badgeText: category.metaTitle || '',
             icon: category.icon || ''
         });
+        setSlugManuallyEdited(false);
         
         setCategoryEditingId(category._id);
         setShowCategoryForm(true);
@@ -185,7 +205,7 @@ const CategoryManager = ({
     
     // Handle delete category
     const handleDeleteCategory = async (category) => {
-        if (!window.confirm(`Are you sure you want to delete "${category.name}"?`)) {
+        if (!window.confirm(`Remove "${category.name}" and its sub-categories from the storefront? Existing products will be kept.`)) {
             return;
         }
         
@@ -196,14 +216,22 @@ const CategoryManager = ({
             // ✅ Use CategoryService.delete
             const response = await CategoryService.delete(category._id);
             
-            if (response.data.success) {
-                setSuccessMessage(response.data.message || 'Category deleted successfully!');
-                fetchCategories();
-                setTimeout(() => setSuccessMessage(''), 3000);
+            if (!response.data.success) {
+                throw new Error(response.data.message || 'Could not delete category');
             }
+            notifyCategoryCatalogUpdated();
+            const removedIds = new Set(response.data.data?.categoryIds || [category._id]);
+            setCategories(previousCategories => previousCategories.map(item =>
+                removedIds.has(item._id)
+                    ? { ...item, isActive: false, showInMenu: false }
+                    : item
+            ));
+            setSuccessMessage(response.data.message || 'Category deleted successfully!');
+            await fetchCategories();
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (error) {
             console.error('Error deleting category:', error);
-            setError(error.message || 'Error deleting category');
+            setError(error.response?.data?.message || error.message || 'Error deleting category');
             setTimeout(() => setError(''), 5000);
         }
     };
@@ -215,6 +243,7 @@ const CategoryManager = ({
             type: 'category',
             slug: '',
             shortDescription: '',
+            parent: null,
             isActive: true,
             featured: false,
             showInMenu: true,
@@ -222,6 +251,7 @@ const CategoryManager = ({
             badgeText: '',
             icon: ''
         });
+        setSlugManuallyEdited(false);
         setCategoryEditingId(null);
         setShowCategoryForm(false);
         setError('');
@@ -231,6 +261,7 @@ const CategoryManager = ({
     // Filter categories
     const filteredCategories = categories.filter(cat => {
         if (filterType !== 'all' && cat.type !== filterType) return false;
+        if (!showInactive && cat.isActive === false) return false;
         if (searchTerm && !cat.name.toLowerCase().includes(searchTerm.toLowerCase())) return false;
         return true;
     });
@@ -306,6 +337,15 @@ const CategoryManager = ({
                         <option value="category">{t('Categories')}</option>
                         <option value="age-group">{t('Age Groups')}</option>
                     </select>
+                    <label className="flex items-center gap-2 whitespace-nowrap text-sm text-gray-700">
+                        <input
+                            type="checkbox"
+                            checked={showInactive}
+                            onChange={(event) => setShowInactive(event.target.checked)}
+                            className="h-4 w-4 rounded text-blue-600"
+                        />
+                        {t('Show inactive')}
+                    </label>
                     <button
                         onClick={() => {
                             resetForm();
@@ -363,7 +403,11 @@ const CategoryManager = ({
                                 </label>
                                 <select
                                     value={newCategory.type}
-                                    onChange={(e) => setNewCategory({...newCategory, type: e.target.value})}
+                                    onChange={(e) => setNewCategory({
+                                        ...newCategory,
+                                        type: e.target.value,
+                                        featured: e.target.value === 'brand' ? true : newCategory.featured
+                                    })}
                                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                                     required
                                 >
@@ -385,9 +429,7 @@ const CategoryManager = ({
                                         setNewCategory({
                                             ...newCategory, 
                                             name,
-                                            slug: newCategory.slug || name.toLowerCase()
-                                                .replace(/\s+/g, '-')
-                                                .replace(/[^a-z0-9-]/g, '')
+                                            slug: slugManuallyEdited ? newCategory.slug : slugify(name)
                                         });
                                     }}
                                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -403,7 +445,10 @@ const CategoryManager = ({
                                 <input
                                     type="text"
                                     value={newCategory.slug}
-                                    onChange={(e) => setNewCategory({...newCategory, slug: e.target.value})}
+                                    onChange={(e) => {
+                                        setSlugManuallyEdited(true);
+                                        setNewCategory({...newCategory, slug: e.target.value});
+                                    }}
                                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                                     placeholder={t('auto-generated-slug')}
                                 />
@@ -435,7 +480,7 @@ const CategoryManager = ({
                                     >
                                         <option value="">{t('None (Main Category)')}</option>
                                         {categories
-                                            .filter(cat => cat.type === 'category' && cat._id !== editingId)
+                                            .filter(cat => cat.type === 'category' && !cat.parent && cat._id !== editingId)
                                             .map(cat => (
                                                 <option key={cat._id} value={cat._id}>
                                                     {cat.name}
@@ -508,7 +553,9 @@ const CategoryManager = ({
                                         onChange={(e) => setNewCategory({...newCategory, featured: e.target.checked})}
                                         className="h-4 w-4 text-blue-600 rounded focus:ring-blue-500 mr-2"
                                     />
-                                    <span className="text-sm text-gray-700">{t('Featured')}</span>
+                                    <span className="text-sm text-gray-700">
+                                        {t(newCategory.type === 'brand' ? 'Show in Bike Brand List' : 'Featured')}
+                                    </span>
                                 </label>
                                 
                                 <label className="flex items-center">
@@ -640,6 +687,7 @@ const CategoryManager = ({
                                     <button
                                         onClick={() => {
                                             setNewCategory({...newCategory, type});
+                                            setSlugManuallyEdited(false);
                                             setShowCategoryForm(true);
                                         }}
                                         className="text-xs px-3 py-1 bg-white border rounded-full hover:bg-gray-50"
@@ -676,12 +724,17 @@ const CategoryManager = ({
                                                             <span className="font-medium">{cat.name}</span>
                                                             {cat.featured && (
                                                                 <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded-full">
-                                                                    Featured
+                                                                    {cat.type === 'brand' ? 'Bike brand' : 'Featured'}
                                                                 </span>
                                                             )}
                                                             {!cat.isActive && (
                                                                 <span className="text-xs px-2 py-1 bg-gray-100 text-gray-600 rounded-full">
                                                                     Inactive
+                                                                </span>
+                                                            )}
+                                                            {cat.isActive && cat.showInMenu === false && (
+                                                                <span className="text-xs px-2 py-1 bg-amber-100 text-amber-800 rounded-full">
+                                                                    Hidden from storefront
                                                                 </span>
                                                             )}
                                                         </div>

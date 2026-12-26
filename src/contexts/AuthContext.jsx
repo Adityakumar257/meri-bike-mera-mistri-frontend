@@ -104,8 +104,11 @@ export const AuthProvider = ({ children }) => {
 
         logoutInProgress.current = false;
 
-        // 4. Hard Redirect to Login
-        window.location.replace('/login');
+        // 4. Return admins to the admin login and customers to the customer login.
+        const loginPath = window.location.pathname.startsWith('/admin') || window.location.pathname === '/postdata'
+          ? '/admin/login'
+          : '/login';
+        window.location.replace(loginPath);
     }
   }, []);
 
@@ -144,7 +147,8 @@ export const AuthProvider = ({ children }) => {
     const interceptor = api.interceptors.response.use(
       response => response,
       error => {
-        if (error.response?.status === 401 && !logoutInProgress.current) {
+        const status = error.response?.status || error.status;
+        if (status === 401 && !logoutInProgress.current) {
           console.log('Auth: Token expired, logging out...');
           logout();
         }

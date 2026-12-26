@@ -4,8 +4,6 @@ import { useLanguage } from '../../contexts/LanguageContext';
 
 const Products = ({
   products,
-  activeForm,
-  setActiveForm,
   loading,
   isAuthenticated,
   requireAuth,
@@ -15,9 +13,10 @@ const Products = ({
   handleEditProduct
 }) => {
   const { t } = useLanguage();
-  const allProducts = products.all || [...products.toys, ...products.books, ...products.workshops];
+  const allProducts = (products.all || [...products.toys, ...products.books, ...products.workshops])
+    .filter(product => product.type === 'spare_part');
 
-  const handleDelete = async (type, id) => {
+  const handleDelete = async (id) => {
     if (!requireAuth('delete product')) return;
     const success = await deleteProductFromAPI(id);
     if (success) {
@@ -30,21 +29,8 @@ const Products = ({
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-bold text-gray-800">{t('View Products')}</h1>
         <div className="flex space-x-2">
-          <select
-            value={activeForm}
-            onChange={(e) => setActiveForm(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="all">{t('All Products')}</option>
-            <option value="spare_part">{t('Motorcycle Spare Parts')}</option>
-            <option value="toy">{t('Toys')}</option>
-            <option value="educational_toy">{t('Educational Toys')}</option>
-            <option value="robotic_kit">{t('Robotic Kits')}</option>
-            <option value="book">{t('Books')}</option>
-            <option value="workshop">{t('Workshops')}</option>
-          </select>
           <button
-            onClick={() => { setActiveSection('add'); setEditingId(null); setActiveForm('spare_part'); }}
+            onClick={() => { setActiveSection('add'); setEditingId(null); }}
             className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
             disabled={!isAuthenticated()}
           >
@@ -86,9 +72,7 @@ const Products = ({
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
-                {allProducts
-                  .filter(product => activeForm === 'all' || product.type === activeForm)
-                  .map(product => (
+                {allProducts.map(product => (
                     <tr key={product._id} className="hover:bg-gray-50">
                       <td className="px-6 py-4 whitespace-nowrap">
                         {product.images?.[0] ? (
@@ -108,12 +92,8 @@ const Products = ({
                         <div className="text-sm text-gray-500 truncate max-w-xs">{product.description}</div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`px-2 py-1 text-xs rounded-full ${
-                          product.type === 'toy' ? 'bg-blue-100 text-blue-800' :
-                          product.type === 'book' ? 'bg-green-100 text-green-800' :
-                          'bg-purple-100 text-purple-800'
-                        }`}>
-                          {product.type}
+                        <span className="px-2 py-1 text-xs rounded-full bg-purple-100 text-purple-800">
+                          {t('Motorcycle Spare Part')}
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
@@ -139,7 +119,7 @@ const Products = ({
                               <FaGift className="mr-1" size={8} /> New
                             </span>
                           )}
-                          {product.type === 'toy' && product.stockStatus && (
+                          {product.stockStatus && (
                             <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
                               product.stockStatus === 'In Stock' ? 'bg-green-100 text-green-800' :
                               product.stockStatus === 'Out of Stock' ? 'bg-red-100 text-red-800' :
@@ -153,7 +133,7 @@ const Products = ({
                       <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                         <div className="flex space-x-2">
                           <button
-                            onClick={() => handleEditProduct(product.type, product)}
+                            onClick={() => handleEditProduct('spare_part', product)}
                             className="text-blue-600 hover:text-blue-900 disabled:opacity-50"
                             title="Edit"
                             disabled={!isAuthenticated()}
@@ -161,7 +141,7 @@ const Products = ({
                             <FaEdit />
                           </button>
                           <button
-                            onClick={() => handleDelete(product.type, product._id)}
+                            onClick={() => handleDelete(product._id)}
                             className="text-red-600 hover:text-red-900 disabled:opacity-50"
                             title="Delete"
                             disabled={!isAuthenticated()}
