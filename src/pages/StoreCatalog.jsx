@@ -5,6 +5,7 @@ import { categoryPath, productPath, searchPath } from '../utils/storeRoutes';
 import { useAuth } from '../contexts/AuthContext';
 import { getLocalizedProduct, useLanguage } from '../contexts/LanguageContext';
 import { subscribeToProductCatalogUpdates } from '../utils/productCatalogUpdates';
+import { getProductInventory } from '../utils/productInventory';
 
 const PAGE_SIZE = 16;
 
@@ -17,13 +18,7 @@ const ProductCard = ({ product }) => {
   const hasWholesalePrice = canSeeWholesale && product.wholesalePrice !== undefined && product.wholesalePrice !== null;
   const mrp = Number(product.mrp ?? product.originalPrice ?? product.price ?? 0);
   const price = Number(hasWholesalePrice ? product.wholesalePrice : mrp);
-  const stockQuantity = Number(product.stockQuantity ?? product.stock);
-  const hasStockQuantity = Number.isFinite(stockQuantity);
-  const isInStock = hasStockQuantity ? stockQuantity > 0 : product.inStock !== false;
-  const savedStockStatus = String(product.stockStatus || '');
-  const stockStatus = isInStock && savedStockStatus.toLowerCase() === 'out of stock'
-    ? 'In Stock'
-    : savedStockStatus || 'Available';
+  const inventory = getProductInventory(product);
 
   return (
     <article className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md">
@@ -53,8 +48,8 @@ const ProductCard = ({ product }) => {
               <span className="block text-xs text-slate-500">{t('MRP')}</span>
             )}
           </div>
-          <span className={isInStock ? 'text-xs text-green-700' : 'text-xs text-red-600'}>
-            {isInStock ? t(stockStatus) : t('Out of stock')}
+          <span className={inventory.inStock ? 'text-xs text-green-700' : 'text-xs text-red-600'}>
+            {inventory.inStock ? t(inventory.status) : t('Out of stock')}
           </span>
         </div>
       </div>

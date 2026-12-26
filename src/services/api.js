@@ -126,25 +126,30 @@ export const CategoryService = {
   delete: (id) => api.delete(`/categories/${id}`),
 };
 
+const freshProductParams = (params = {}) => ({
+  ...params,
+  _fresh: Date.now()
+});
+
 // --- Products ---
 export const ProductService = {
-  getAll: (params) => api.get('/products', { params }),
+  getAll: (params) => api.get('/products', { params: freshProductParams(params) }),
   getAdminAll: (params) => api.get('/products/admin/all', { params }),
-  getAdminById: (id) => api.get(`/products/admin/${id}`),
-  getToys: (params) => api.get('/products/toys/all', { params }),
-  getFeatured: () => api.get('/products/featured'),
-  getNewArrivals: () => api.get('/products/new-arrivals'),
-  getPopular: () => api.get('/products/popular'),
-  getOnSale: () => api.get('/products/on-sale'),
+  getAdminById: (id) => api.get(`/products/admin/${id}`, { params: freshProductParams() }),
+  getToys: (params) => api.get('/products/toys/all', { params: freshProductParams(params) }),
+  getFeatured: () => api.get('/products/featured', { params: freshProductParams() }),
+  getNewArrivals: () => api.get('/products/new-arrivals', { params: freshProductParams() }),
+  getPopular: () => api.get('/products/popular', { params: freshProductParams() }),
+  getOnSale: () => api.get('/products/on-sale', { params: freshProductParams() }),
   getLowStock: () => api.get('/products/low-stock'),
-  search: (q) => api.get('/products/search', { params: { q } }),
-  getByCategory: (id, params) => api.get(`/products/category/${id}`, { params }),
-  getByType: (type) => api.get(`/products/type/${type}`),
-  getByTag: (tag) => api.get(`/products/tag/${tag}`),
-  getSimilar: (id) => api.get(`/products/${id}/similar`),
-  getByUser: (userId) => api.get(`/products/user/${userId}`),
-  getByIds: (ids) => api.get('/products/bulk/ids', { params: { ids } }),
-  getById: (id) => api.get(`/products/${id}`),
+  search: (q) => api.get('/products/search', { params: freshProductParams({ q }) }),
+  getByCategory: (id, params) => api.get(`/products/category/${id}`, { params: freshProductParams(params) }),
+  getByType: (type) => api.get(`/products/type/${type}`, { params: freshProductParams() }),
+  getByTag: (tag) => api.get(`/products/tag/${tag}`, { params: freshProductParams() }),
+  getSimilar: (id) => api.get(`/products/${id}/similar`, { params: freshProductParams() }),
+  getByUser: (userId) => api.get(`/products/user/${userId}`, { params: freshProductParams() }),
+  getByIds: (ids) => api.get('/products/bulk/ids', { params: freshProductParams({ ids }) }),
+  getById: (id) => api.get(`/products/${id}`, { params: freshProductParams() }),
   getStats: () => api.get('/products/stats/all'),
   create: (data) => api.post('/products', data),
   update: (id, data) => api.put(`/products/${id}`, data),

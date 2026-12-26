@@ -7,6 +7,7 @@ import { getLocalizedProduct, useLanguage } from '../contexts/LanguageContext';
 import { ProductService } from '../services/api';
 import { categoryPath, productPath } from '../utils/storeRoutes';
 import { subscribeToProductCatalogUpdates } from '../utils/productCatalogUpdates';
+import { getProductInventory } from '../utils/productInventory';
 import {
   FaShoppingCart,
   FaHeart,
@@ -42,11 +43,6 @@ const getProductPricing = (product, user, variant) => {
     price: Number(hasWholesalePrice ? wholesalePrice : mrp),
     hasWholesalePrice
   };
-};
-
-const getAvailableStock = (product) => {
-  const quantity = Number(product?.stockQuantity ?? product?.stock);
-  return Number.isFinite(quantity) ? Math.max(0, quantity) : 0;
 };
 
 const ProductDetail = () => {
@@ -270,7 +266,8 @@ const ProductDetail = () => {
   const localizedProduct = getLocalizedProduct(product, language);
   const { mrp: originalPrice, price: displayPrice, hasWholesalePrice: isWholesalePrice } = getProductPricing(product, user, selectedVariant);
   const currentPrice = displayPrice;
-  const availableStock = getAvailableStock(product);
+  const inventory = getProductInventory(product);
+  const availableStock = inventory.quantity ?? (inventory.inStock ? 10 : 0);
   const minimumOrderQuantity = Math.max(1, Number(product.minimumOrderQuantity) || 1);
   const discountPercentage = originalPrice > currentPrice 
     ? Math.round(((originalPrice - currentPrice) / originalPrice) * 100)
@@ -389,10 +386,12 @@ const ProductDetail = () => {
                   <span className="ml-3 text-sm text-gray-600">{t('MRP')}</span>
                 )}
               </div>
-              {availableStock > 0 ? (
+              {inventory.inStock ? (
                 <div className="flex items-center mt-2 text-green-600">
                   <FaCheck className="mr-2" />
-                  <span>{t('In Stock')} ({availableStock} {t('available')})</span>
+                  <span>{inventory.quantity === null
+                    ? t(inventory.status)
+                    : `${t('In Stock')} (${availableStock} ${t('available')})`}</span>
                 </div>
               ) : (
                 <div className="text-red-600 mt-2">{t('Out of Stock')}</div>

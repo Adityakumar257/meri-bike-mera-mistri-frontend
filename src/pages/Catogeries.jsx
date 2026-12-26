@@ -10,6 +10,7 @@ import {
 } from 'react-icons/fa';
 import axios from 'axios';
 import { API_BASE_URL } from '../services/api';
+import { getProductInventory } from '../utils/productInventory';
 
 // Contexts
 import { useCart } from '../contexts/CartContext';
@@ -62,6 +63,7 @@ const SampleNextArrow = (props) => {
 // 2. PRODUCT CARD (EXACTLY FROM ALLTOYS)
 // ==========================================
 const ProductCard = memo(({ product, onAddToCart, onAddToWishlist, isInCart, isInWishlist, cartItem }) => {
+  const inventory = getProductInventory(product);
   const handleAddToCartClick = () => {
     onAddToCart(product);
   };
@@ -148,9 +150,9 @@ const ProductCard = memo(({ product, onAddToCart, onAddToWishlist, isInCart, isI
         
         {/* Stock Badge */}
         <div className={`absolute top-3 right-3 text-xs font-medium px-2 py-1 rounded z-10 ${
-          product.inStock ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
+          inventory.inStock ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
         }`}>
-          {product.stockStatus || (product.inStock ? 'In Stock' : 'Out of Stock')}
+          {inventory.status}
         </div>
         
         {/* Wishlist Button */}
@@ -240,9 +242,9 @@ const ProductCard = memo(({ product, onAddToCart, onAddToWishlist, isInCart, isI
           <button 
             onClick={handleAddToCartClick}
             className="flex-1 bg-orange-600 text-white py-2 px-4 rounded-lg hover:bg-orange-700 transition-colors text-sm font-medium"
-            disabled={!product.inStock}
+            disabled={!inventory.inStock}
           >
-            {!product.inStock ? 'Out of Stock' : isInCart ? `Add (${cartItem?.quantity || 0})` : 'Add to Cart'}
+            {!inventory.inStock ? 'Out of Stock' : isInCart ? `Add (${cartItem?.quantity || 0})` : 'Add to Cart'}
           </button>
         </div>
       </div>
@@ -797,7 +799,7 @@ const Categories = () => {
         currentPrice: product.price,
         originalPrice: product.originalPrice,
         image: product.images?.[0]?.url || product.images?.[0],
-        inStock: product.inStock,
+        inStock: getProductInventory(product).inStock,
         category: product.categoryName,
         type: 'toy' // Ensuring type matches AllToys expectation
     });
@@ -810,7 +812,7 @@ const Categories = () => {
         price: product.price,
         currentPrice: product.price,
         image: product.images?.[0]?.url || product.images?.[0],
-        inStock: product.inStock,
+        inStock: getProductInventory(product).inStock,
         type: 'toy'
     });
   }, [addToWishlist]);

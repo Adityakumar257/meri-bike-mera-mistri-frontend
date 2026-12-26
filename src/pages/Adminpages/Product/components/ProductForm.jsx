@@ -28,7 +28,7 @@ const AddProduct = ({
     originalPrice: '', currentPrice: '', 
     sku: '', wholesalePrice: '', minimumOrderQuantity: '1',
     bulkDiscountPercent: '0', compatibleBikeBrands: '', compatibleBikeModels: '',
-    stockQuantity: '0', stockStatus: 'In Stock',
+    stockQuantity: '0', stockStatus: 'Out of Stock',
     tags: '', isFeatured: false, isNewArrival: false, 
     rating: '0', ratingCount: '0', views: '0', status: 'active',
     
@@ -127,6 +127,28 @@ const AddProduct = ({
     if (type === 'checkbox') {
         setFormData(prev => ({ ...prev, [name]: checked }));
         return;
+    }
+    if (name === 'stockStatus') {
+      const isOutOfStock = ['Out of Stock', 'Out of stock'].includes(value);
+      setFormData(prev => ({
+        ...prev,
+        stockStatus: value,
+        stockQuantity: isOutOfStock
+          ? '0'
+          : Number(prev.stockQuantity) > 0 ? prev.stockQuantity : '1'
+      }));
+      return;
+    }
+    if (name === 'stockQuantity') {
+      const isOutOfStock = Number(value) <= 0;
+      setFormData(prev => ({
+        ...prev,
+        stockQuantity: value,
+        stockStatus: isOutOfStock
+          ? 'Out of Stock'
+          : ['Out of Stock', 'Out of stock'].includes(prev.stockStatus) ? 'In Stock' : prev.stockStatus
+      }));
+      return;
     }
     if (name === 'discount' || name === 'price') {
       const price = name === 'price' ? parseFloat(value) || 0 : parseFloat(formData.price) || 0;
